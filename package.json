@@ -1,0 +1,52 @@
+{
+  "name": "homebridge-shelly-digest-lock",
+  "displayName": "Shelly Digest Lock",
+  "type": "module",
+  "version": "2.0.0",
+  "description": "HomeKit lock for door openers on a password-protected Shelly Gen2 or newer relay, with SHA-256 digest login.",
+  "author": "royhoshen2023",
+  "license": "Apache-2.0",
+  "homepage": "https://github.com/royhoshen2023/homebridge-shelly-digest-lock#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/royhoshen2023/homebridge-shelly-digest-lock.git"
+  },
+  "bugs": {
+    "url": "https://github.com/royhoshen2023/homebridge-shelly-digest-lock/issues"
+  },
+  "keywords": [
+    "homebridge-plugin",
+    "supports-hap",
+    "shelly",
+    "lock",
+    "door",
+    "door-opener",
+    "digest"
+  ],
+  "main": "dist/index.js",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0",
+    "homebridge": "^1.8.0 || ^2.0.0"
+  },
+  "scripts": {
+    "build": "rimraf ./dist && tsc",
+    "lint": "eslint . --max-warnings=0",
+    "prepublishOnly": "npm run lint && npm run build",
+    "watch": "npm run build && npm link && nodemon",
+    "test": "rimraf ./dist-test && tsc -p tsconfig.test.json && node --test --test-concurrency=1 \"dist-test/test/unit/*.test.js\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "homebridge": "^2.6.0",
+    "nodemon": "^3.1.14",
+    "rimraf": "^6.1.6",
+    "ts-node": "^10.9.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0"
+  },
+  "allowScripts": {
+    "fsevents": true
+  }
+}

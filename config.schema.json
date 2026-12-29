@@ -1,0 +1,69 @@
+{
+  "pluginAlias": "ShellyDigestLock",
+  "pluginType": "platform",
+  "singular": true,
+  "strictValidation": false,
+  "headerDisplay": "Each lock is one relay on a Shelly Gen2 or newer device. Unlocking switches the relay on for a moment.",
+  "schema": {
+    "type": "object",
+    "required": ["name", "locks"],
+    "additionalProperties": false,
+    "properties": {
+      "name": {
+        "title": "Name",
+        "type": "string",
+        "default": "Shelly Digest Lock"
+      },
+      "locks": {
+        "title": "Locks",
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "title": "Lock",
+          "type": "object",
+          "required": ["name", "host"],
+          "additionalProperties": false,
+          "properties": {
+            "name": {
+              "title": "Name in the Home app",
+              "type": "string",
+              "default": "Front Door"
+            },
+            "host": {
+              "title": "Shelly IP address or hostname",
+              "type": "string",
+              "placeholder": "192.168.1.50"
+            },
+            "password": {
+              "title": "Shelly password",
+              "description": "Leave empty if the Shelly has no password.",
+              "type": "string",
+              "x-schema-form": { "type": "password" }
+            },
+            "switchId": {
+              "title": "Relay number",
+              "description": "0 on a device with one relay.",
+              "type": "integer",
+              "default": 0,
+              "minimum": 0
+            },
+            "pulseSeconds": {
+              "title": "How long the relay stays on (seconds)",
+              "type": "number",
+              "default": 0.9,
+              "minimum": 0.1,
+              "maximum": 30
+            },
+            "relockSeconds": {
+              "title": "Show as locked again after (seconds)",
+              "type": "number",
+              "default": 5,
+              "minimum": 1,
+              "maximum": 3600
+            }
+          }
+        }
+      }
+    }
+  }
+}

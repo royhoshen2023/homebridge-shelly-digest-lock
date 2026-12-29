@@ -1,0 +1,37 @@
+{
+  "bridge": {
+    "name": "ShellyTest",
+    "username": "AA:BB:CC:DD:EE:FF",
+    "port": 51826,
+    "pin": "031-45-154"
+  },
+  "plugins": [
+    "homebridge-shelly-digest-lock",
+    "homebridge-config-ui-x"
+  ],
+  "platforms": [
+    {
+      "name": "Config",
+      "port": 8581,
+      "auth": "none",
+      "theme": "auto",
+      "tempUnits": "c",
+      "lang": "auto",
+      "sudo": false,
+      "platform": "config",
+      "debug": false
+    },
+    {
+      "platform": "ShellyDigestLock",
+      "name": "Shelly Digest Lock",
+      "locks": [
+        {
+          "name": "Front Door",
+          "host": "192.168.1.50",
+          "password": "your Shelly password"
+        }
+      ]
+    }
+  ],
+  "accessories": []
+}
