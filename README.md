@@ -16,7 +16,7 @@ This project is not affiliated with or endorsed by Shelly.
 
 - Homebridge 1.8 or later (Homebridge 2 works)
 - Node.js 22 (22.12 or later), 24 or 26
-- A Shelly Gen2 or newer device with a relay (it must support `Switch.Set`), wired to a door opener
+- A Shelly Gen2 or newer device with a relay (it must support `Switch.Set` and `Switch.GetStatus`), wired to a door opener
   that opens on a short pulse
 
 ## Setup
@@ -57,19 +57,23 @@ Or in `config.json`:
 
 ## Good to know
 
-- **The lock state is not measured.** The Shelly can't tell whether the door is closed. After an
-  unlock, the Home app shows Unlocked for `relockSeconds`, then Locked.
-- **Locking sends nothing**, because the relay switches off by itself after the pulse.
+- **The lock state is the state of the relay.** Locked means that the relay is off. The Shelly can't
+  tell whether the door is closed. The plugin reads the relay when it starts, every 30 seconds, and
+  when you open the Home app. After an unlock, the Home app shows Unlocked for `relockSeconds`, or
+  longer if the relay is still on.
+- **Without an answer from the Shelly, the state is unknown**, and the Home app doesn't show Locked.
+  The Homebridge log says why.
+- **Locking switches the relay off**, and shows Locked only when that worked.
 - **The password is stored as plain text** in the Homebridge config, so treat Homebridge backups as
   private. It is never sent over the network or written to the log.
 - **Changing the IP address or relay number** makes a new accessory, which you have to add to its room
   and automations again.
 
-## If unlocking fails
+## If unlocking fails or the lock state is unknown
 
 | Log line | What to do |
 | --- | --- |
-| `wrong Shelly password` | Correct the password in the plugin settings |
+| `wrong Shelly password` | Correct the password in the plugin settings and restart Homebridge |
 | `the Shelly needs a password` | Enter the password in the plugin settings |
 | `refusing logins for a while` | Too many wrong passwords. Correct it, wait, and try again |
 | `no answer from …` | Check the IP address, and that Homebridge can reach the Shelly |

@@ -2,7 +2,7 @@
   "name": "homebridge-shelly-digest-lock",
   "displayName": "Shelly Digest Lock",
   "type": "module",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "HomeKit lock for door openers on a password-protected Shelly Gen2 or newer relay, with SHA-256 digest login.",
   "author": "royhoshen2023",
   "license": "Apache-2.0",

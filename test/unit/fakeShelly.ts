@@ -4,14 +4,18 @@ import type { AddressInfo } from 'node:net';
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
-/** A Shelly Gen2 device as far as Switch.Set and digest login go. */
+/** A Shelly Gen2 device as far as Switch.Set, Switch.GetStatus and digest login go. */
 export class FakeShelly {
   password = '';
   /** Answers every request with this status instead. */
   forceStatus = 0;
   /** Accepts requests but never answers. */
   silent = false;
+  /** What Switch.GetStatus says. Tests set it; a pulse does not, but switching off does. */
+  relayOn = false;
   requests = 0;
+  /** How often the relay was switched off. */
+  offs = 0;
   /** URLs that switched the relay on. */
   readonly pulses: string[] = [];
   private readonly nonces = new Set<string>();
@@ -45,6 +49,16 @@ export class FakeShelly {
       res.writeHead(401, {
         'WWW-Authenticate': `Digest qop="auth", realm="shelly1g4-aabbcc", nonce="${nonce}", algorithm=SHA-256`,
       }).end();
+      return;
+    }
+    if (req.url!.startsWith('/rpc/Switch.GetStatus?')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 0, output: this.relayOn }));
+      return;
+    }
+    if (req.url!.includes('&on=false')) {
+      this.relayOn = false;
+      this.offs++;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"was_on":true}');
       return;
     }
     this.pulses.push(req.url!);
