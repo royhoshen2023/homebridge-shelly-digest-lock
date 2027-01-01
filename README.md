@@ -58,18 +58,18 @@ Or in `config.json`:
 ## Good to know
 
 - **The lock state is the state of the relay.** Locked means that the relay is off. The Shelly can't
-  tell whether the door is closed. After an unlock, the Home app shows Unlocked for `relockSeconds`,
-  or longer if the relay is still on.
-- **No Response** means that the plugin can't read the relay, so it doesn't know the state. The
-  Homebridge log says why.
-- **Locking doesn't switch anything**, because the relay switches off by itself after the pulse. The
-  plugin only checks that it is off.
+  tell whether the door is closed. The plugin reads the relay when it starts, every 30 seconds, and
+  when you open the Home app. After an unlock, the Home app shows Unlocked for `relockSeconds`, or
+  longer if the relay is still on.
+- **Without an answer from the Shelly, the state is unknown**, and the Home app doesn't show Locked.
+  The Homebridge log says why.
+- **Locking switches the relay off**, and shows Locked only when that worked.
 - **The password is stored as plain text** in the Homebridge config, so treat Homebridge backups as
   private. It is never sent over the network or written to the log.
 - **Changing the IP address or relay number** makes a new accessory, which you have to add to its room
   and automations again.
 
-## If unlocking fails or the lock shows No Response
+## If unlocking fails or the lock state is unknown
 
 | Log line | What to do |
 | --- | --- |

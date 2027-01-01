@@ -31,12 +31,16 @@ export class ShellyDigestLockPlatform implements DynamicPlatformPlugin {
   }
 
   private setUpLocks(): void {
-    const entries: unknown[] = Array.isArray(this.config.locks) ? this.config.locks : [];
-    if (entries.length === 0) {
+    const isList = Array.isArray(this.config.locks);
+    const entries: unknown[] = isList ? this.config.locks : [];
+    if (!isList && this.config.locks !== undefined) {
+      this.log.error('The setting "locks" is not a list, so no lock is set up.');
+    } else if (entries.length === 0) {
       this.log.warn('No locks are set up. Add one in the plugin settings.');
     }
 
-    let invalid = false;
+    // A typo should not make the Home app forget a lock's room and automations.
+    let invalid = !isList;
     entries.forEach((entry, index) => {
       let lock: LockConfig;
       try {
@@ -52,16 +56,30 @@ export class ShellyDigestLockPlatform implements DynamicPlatformPlugin {
       this.setUpLock(lock);
     });
 
-    if (invalid) {
-      // A typo should not make the Home app forget a lock's room and automations.
-      return;
-    }
     for (const [uuid, accessory] of this.accessories) {
-      if (!this.locks.has(uuid)) {
+      if (this.locks.has(uuid)) {
+        continue;
+      }
+      if (invalid) {
+        this.disable(accessory);
+      } else {
         this.log.info('Removing lock:', accessory.displayName);
         this.api.unregisterPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
       }
     }
+  }
+
+  /** Without this, a saved lock that is not set up would accept an unlock and do nothing. */
+  private disable(accessory: PlatformAccessory): void {
+    const { LockCurrentState, LockTargetState } = this.Characteristic;
+    const fail = () => {
+      throw new this.api.hap.HapStatusError(this.api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    };
+    const service = accessory.getService(this.Service.LockMechanism);
+    service?.updateCharacteristic(LockCurrentState, LockCurrentState.UNKNOWN);
+    service?.getCharacteristic(LockCurrentState).onGet(fail);
+    service?.getCharacteristic(LockTargetState).onGet(fail).onSet(fail);
+    this.log.warn(`${accessory.displayName} stays in the Home app, but does not work until the settings are correct.`);
   }
 
   private setUpLock(lock: LockConfig): void {

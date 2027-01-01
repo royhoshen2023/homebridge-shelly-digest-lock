@@ -11,9 +11,11 @@ export class FakeShelly {
   forceStatus = 0;
   /** Accepts requests but never answers. */
   silent = false;
-  /** What Switch.GetStatus says. Tests set it; a pulse does not. */
+  /** What Switch.GetStatus says. Tests set it; a pulse does not, but switching off does. */
   relayOn = false;
   requests = 0;
+  /** How often the relay was switched off. */
+  offs = 0;
   /** URLs that switched the relay on. */
   readonly pulses: string[] = [];
   private readonly nonces = new Set<string>();
@@ -51,6 +53,12 @@ export class FakeShelly {
     }
     if (req.url!.startsWith('/rpc/Switch.GetStatus?')) {
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ id: 0, output: this.relayOn }));
+      return;
+    }
+    if (req.url!.includes('&on=false')) {
+      this.relayOn = false;
+      this.offs++;
+      res.writeHead(200, { 'Content-Type': 'application/json' }).end('{"was_on":true}');
       return;
     }
     this.pulses.push(req.url!);

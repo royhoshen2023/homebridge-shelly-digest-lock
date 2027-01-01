@@ -2,10 +2,14 @@ import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge
 
 import type { LockConfig } from './config.js';
 import type { ShellyDigestLockPlatform } from './platform.js';
-import { isRelayOn, pulseRelay, WrongPasswordError } from './shelly.js';
+import { isRelayOn, pulseRelay, switchRelayOff, WrongPasswordError } from './shelly.js';
 
-/** How often to ask again while the Home app shows the lock as unlocked. */
-const RECHECK_MS = 2000;
+/** How often to read the relay. */
+const POLL_MS = 30_000;
+/** The same, while the lock is unlocked. */
+const POLL_UNLOCKED_MS = 2000;
+
+type State = 'locked' | 'unlocked' | 'unknown';
 
 /** One lock in the Home app, backed by one Shelly relay. */
 export class LockAccessory {
@@ -15,9 +19,9 @@ export class LockAccessory {
   private request = 0;
   /** An unlock keeps showing as unlocked until this time, also when the relay is already off. */
   private unlockedUntil = 0;
-  /** The Home app asked to lock while the relay was still on. */
-  private locking = false;
   private reading: Promise<boolean> | undefined;
+  /** The last command, so that a lock request waits for an unlock that is still being sent. */
+  private command: Promise<void> = Promise.resolve();
   /** Reading the state again with a wrong password would make the Shelly block all logins. */
   private passwordRefused = false;
   private lastReadError = '';
@@ -41,6 +45,9 @@ export class LockAccessory {
     this.service.getCharacteristic(Characteristic.LockTargetState)
       .onGet(async () => this.targetState(await this.read()))
       .onSet(this.setTarget.bind(this));
+
+    this.show('unknown');
+    void this.refresh();
   }
 
   stop(): void {
@@ -48,35 +55,32 @@ export class LockAccessory {
     clearTimeout(this.timer);
   }
 
-  private currentState(unlocked: boolean): number {
+  private currentState(state: State): number {
     const { LockCurrentState } = this.platform.Characteristic;
-    return unlocked ? LockCurrentState.UNSECURED : LockCurrentState.SECURED;
+    return { locked: LockCurrentState.SECURED, unlocked: LockCurrentState.UNSECURED, unknown: LockCurrentState.UNKNOWN }[state];
   }
 
-  private targetState(unlocked: boolean): number {
+  /** HomeKit has no unknown target. The relay is meant to be off unless it was switched on. */
+  private targetState(state: State): number {
     const { LockTargetState } = this.platform.Characteristic;
-    return unlocked && !this.locking ? LockTargetState.UNSECURED : LockTargetState.SECURED;
+    return state === 'unlocked' ? LockTargetState.UNSECURED : LockTargetState.SECURED;
   }
 
-  private show(unlocked: boolean): void {
+  private show(state: State): void {
     const { LockCurrentState, LockTargetState } = this.platform.Characteristic;
-    this.service.updateCharacteristic(LockTargetState, this.targetState(unlocked));
-    this.service.updateCharacteristic(LockCurrentState, this.currentState(unlocked));
+    this.service.updateCharacteristic(LockTargetState, this.targetState(state));
+    this.service.updateCharacteristic(LockCurrentState, this.currentState(state));
   }
 
-  private unreachable(): Error {
-    const { hap } = this.platform.api;
-    return new hap.HapStatusError(hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
-  }
-
-  /** Whether the lock is unlocked. Fails when the Shelly can't tell, so the Home app shows "No Response". */
-  private async read(): Promise<boolean> {
+  /** Reads the relay. Without an answer the state is unknown, never locked. */
+  private async read(): Promise<State> {
     if (Date.now() < this.unlockedUntil) {
-      return true;
+      return 'unlocked';
     }
     if (this.passwordRefused) {
-      throw this.unreachable();
+      return 'unknown';
     }
+    const { request } = this;
     const { log } = this.platform;
     const { name, host, password, switchId } = this.config;
     // The Home app asks for both states at once; one request answers both.
@@ -92,25 +96,22 @@ export class LockAccessory {
       this.passwordRefused ||= error instanceof WrongPasswordError;
       const { message } = error as Error;
       if (message !== this.lastReadError) {
-        // Once, not every time someone opens the Home app.
+        // Once, not on every read.
         this.lastReadError = message;
         log.warn(`${name}: can't read the lock state: ${message}`);
       }
-      throw this.unreachable();
+      return 'unknown';
     }
-    if (Date.now() < this.unlockedUntil) {
-      // Unlocked while the Shelly was answering.
-      return true;
+    if (request !== this.request) {
+      // The relay may have been switched while the Shelly was answering.
+      return this.read();
     }
     if (on) {
-      this.refreshAfter(RECHECK_MS);
-    } else {
-      this.locking = false;
+      this.refreshAfter(POLL_UNLOCKED_MS);
     }
-    return on;
+    return on ? 'unlocked' : 'locked';
   }
 
-  /** Reads the state later and tells the Home app, which does not ask again by itself. */
   private refreshAfter(ms: number): void {
     clearTimeout(this.timer);
     if (!this.stopped) {
@@ -118,68 +119,58 @@ export class LockAccessory {
     }
   }
 
+  /** Reads the state, tells the Home app, and plans the next read. */
   private async refresh(): Promise<void> {
     const { request } = this;
-    try {
-      const unlocked = await this.read();
-      if (request === this.request) {
-        this.show(unlocked);
-      }
-    } catch {
-      // read() has logged it. Keep trying, so the lock does not stay shown as unlocked.
-      if (request === this.request && !this.passwordRefused) {
-        this.refreshAfter(RECHECK_MS * 5);
-      }
+    const state = await this.read();
+    if (request !== this.request || this.stopped) {
+      // A newer lock or unlock shows its own result and plans the next read.
+      return;
     }
+    this.show(state);
+    this.refreshAfter(state === 'unlocked' ? POLL_UNLOCKED_MS : POLL_MS);
   }
 
   private async setTarget(value: CharacteristicValue): Promise<void> {
     const request = ++this.request;
-    const { log, Characteristic } = this.platform;
+    const { log, api, Characteristic } = this.platform;
     const { name, host, password, switchId, pulseSeconds, relockSeconds } = this.config;
+    const unlock = value === Characteristic.LockTargetState.UNSECURED;
     clearTimeout(this.timer);
 
-    if (value === Characteristic.LockTargetState.SECURED) {
-      // The relay switches off by itself, so there is nothing to switch, only to check.
-      this.unlockedUntil = 0;
-      this.locking = true;
-      let unlocked: boolean;
-      try {
-        unlocked = await this.read();
-      } catch (error) {
-        if (request === this.request) {
-          this.locking = false;
-          this.refreshAfter(RECHECK_MS * 5);
-        }
-        throw error;
-      }
-      if (request === this.request) {
-        this.show(unlocked);
-      }
-      return;
-    }
-
-    this.locking = false;
+    const command = this.command.then(() => unlock
+      ? pulseRelay(host, password, switchId, pulseSeconds)
+      : switchRelayOff(host, password, switchId));
+    this.command = command.catch(() => undefined);
     try {
-      await pulseRelay(host, password, switchId, pulseSeconds);
+      await command;
     } catch (error) {
       this.passwordRefused ||= error instanceof WrongPasswordError;
-      log.error(`${name}: unlock failed: ${(error as Error).message}`);
+      log.error(`${name}: ${unlock ? 'unlock' : 'lock'} failed: ${(error as Error).message}`);
       if (request === this.request) {
-        // Let the Home app show the error before it gets the real state.
+        // Let the Home app show the error before it gets the real state. Maybe only the answer got lost.
+        this.reading = undefined;
         this.refreshAfter(500);
       }
-      throw this.unreachable();
+      throw new api.hap.HapStatusError(api.hap.HAPStatus.SERVICE_COMMUNICATION_FAILURE);
     }
 
-    log.info(`${name}: unlocked`);
+    log.info(`${name}: ${unlock ? 'unlocked' : 'locked'}`);
     this.passwordRefused = false;
-    if (request === this.request) {
+    if (request !== this.request) {
+      return;
+    }
+    this.reading = undefined;
+    if (unlock) {
       const ms = Math.max(relockSeconds, pulseSeconds) * 1000;
       this.unlockedUntil = Date.now() + ms;
-      this.show(true);
+      this.show('unlocked');
       // A little later, so that `unlockedUntil` has passed.
       this.refreshAfter(ms + 50);
+    } else {
+      this.unlockedUntil = 0;
+      this.show('locked');
+      this.refreshAfter(POLL_MS);
     }
   }
 }

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 
-const PULSE_TIMEOUT_MS = 3000;
+const COMMAND_TIMEOUT_MS = 3000;
 /** Shorter, because the Home app waits for the answer and Homebridge warns after 3 seconds. */
 const STATUS_TIMEOUT_MS = 2000;
 /** Shelly devices have one fixed user. */
@@ -88,7 +88,12 @@ async function call(host: string, password: string, uri: string, timeoutMs: numb
 
 /** Switches a relay on for `pulseSeconds`; the Shelly switches it off by itself. */
 export async function pulseRelay(host: string, password: string, switchId: number, pulseSeconds: number): Promise<void> {
-  await call(host, password, `/rpc/Switch.Set?id=${switchId}&on=true&toggle_after=${pulseSeconds}`, PULSE_TIMEOUT_MS);
+  await call(host, password, `/rpc/Switch.Set?id=${switchId}&on=true&toggle_after=${pulseSeconds}`, COMMAND_TIMEOUT_MS);
+}
+
+/** Switches a relay off. */
+export async function switchRelayOff(host: string, password: string, switchId: number): Promise<void> {
+  await call(host, password, `/rpc/Switch.Set?id=${switchId}&on=false`, COMMAND_TIMEOUT_MS);
 }
 
 /** Asks the Shelly whether a relay is on. */
