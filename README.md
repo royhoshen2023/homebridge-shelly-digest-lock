@@ -6,9 +6,9 @@ Shelly Gen2 and newer devices only accept a SHA-256 digest login, which HTTP loc
 support, so turning the password on makes them fail with `401 Unauthorized`. This plugin does the
 login itself. The door shows up as a real **lock**, not a switch.
 
-> **Early version.** The plugin is tested against a simulated Shelly. If something doesn't work on
-> yours, please [open an issue](https://github.com/royhoshen2023/homebridge-shelly-digest-lock/issues)
-> with the lines from the Homebridge log.
+Tested on a **Shelly 1 Gen4**. Other Gen2 and newer relays should work the same way. If something doesn't
+work on yours, please [open an issue](https://github.com/royhoshen2023/homebridge-shelly-digest-lock/issues)
+with the model and the lines from the Homebridge log.
 
 This project is not affiliated with or endorsed by Shelly.
 
