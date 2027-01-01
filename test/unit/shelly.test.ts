@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { digestHeader, pulseRelay } from '../../src/shelly.js';
+import { digestHeader, isRelayOn, pulseRelay } from '../../src/shelly.js';
 import { FakeShelly } from './fakeShelly.js';
 
 describe('pulseRelay', () => {
@@ -44,6 +44,24 @@ describe('pulseRelay', () => {
     shelly.silent = true;
     await assert.rejects(pulseRelay(shelly.host, '', 0, 0.9), /no answer from .* within 3 seconds/);
   });
+});
+
+test('isRelayOn reads the relay, and fails when there is no clear answer', async () => {
+  const shelly = new FakeShelly();
+  shelly.password = 'right';
+  await shelly.start();
+  try {
+    assert.equal(await isRelayOn(shelly.host, 'right', 0), false);
+    shelly.relayOn = true;
+    assert.equal(await isRelayOn(shelly.host, 'right', 0), true);
+    assert.deepEqual(shelly.pulses, []);
+    shelly.relayOn = undefined as unknown as boolean;
+    await assert.rejects(isRelayOn(shelly.host, 'right', 0), /did not say whether the relay is on/);
+    shelly.silent = true;
+    await assert.rejects(isRelayOn(shelly.host, 'right', 0), /no answer from .* within 2 seconds/);
+  } finally {
+    await shelly.stop();
+  }
 });
 
 test('digestHeader builds every field a Shelly needs', () => {

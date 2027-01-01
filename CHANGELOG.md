@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.0.1
+
+- The Home app now shows the real state of the relay. Before, the lock always showed as locked after a
+  restart or a failed unlock, even when the Shelly could not be reached.
+- When the Shelly can't be reached or refuses the password, the lock shows **No Response**, and the log
+  says why.
+- The lock shows as unlocked when something else switches the relay on, as soon as the Home app asks.
+
 ## 2.0.0
 
 First public version, rebuilt on the

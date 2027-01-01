@@ -1,7 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import http from 'node:http';
 
-const TIMEOUT_MS = 3000;
+const PULSE_TIMEOUT_MS = 3000;
+/** Shorter, because the Home app waits for the answer and Homebridge warns after 3 seconds. */
+const STATUS_TIMEOUT_MS = 2000;
 /** Shelly devices have one fixed user. */
 const USERNAME = 'admin';
 
@@ -13,12 +15,12 @@ interface Reply {
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
 
-function get(host: string, uri: string, headers: http.OutgoingHttpHeaders = {}): Promise<Reply> {
+function get(host: string, uri: string, timeoutMs: number, headers: http.OutgoingHttpHeaders = {}): Promise<Reply> {
   return new Promise((resolve, reject) => {
     const fail = (error: Error) => reject(error.name === 'AbortError' || error.name === 'TimeoutError'
-      ? new Error(`no answer from ${host} within ${TIMEOUT_MS / 1000} seconds`)
+      ? new Error(`no answer from ${host} within ${timeoutMs / 1000} seconds`)
       : error);
-    const request = http.get(`http://${host}${uri}`, { headers, agent: false, signal: AbortSignal.timeout(TIMEOUT_MS) }, response => {
+    const request = http.get(`http://${host}${uri}`, { headers, agent: false, signal: AbortSignal.timeout(timeoutMs) }, response => {
       let body = '';
       response.setEncoding('utf8');
       response.on('data', chunk => {
@@ -50,23 +52,29 @@ export function digestHeader(challenge: string, uri: string, password: string, c
     + `qop=auth, nc=${nc}, cnonce="${cnonce}", response="${response}", algorithm=SHA-256`;
 }
 
+/** The Shelly refused the password. */
+export class WrongPasswordError extends Error {
+  constructor() {
+    super('wrong Shelly password');
+  }
+}
+
 /**
- * Switches a relay on for `pulseSeconds`; the Shelly switches it off by itself.
+ * Sends one request and returns the body of the answer.
  *
  * Without a password on the device the first request is enough. Otherwise the device refuses it
- * with a one-time nonce, and the second request carries the answer. Every pulse asks for a new
+ * with a one-time nonce, and the second request carries the answer. Every call asks for a new
  * nonce, so an expired one never has to be handled.
  */
-export async function pulseRelay(host: string, password: string, switchId: number, pulseSeconds: number): Promise<void> {
-  const uri = `/rpc/Switch.Set?id=${switchId}&on=true&toggle_after=${pulseSeconds}`;
-  let reply = await get(host, uri);
+async function call(host: string, password: string, uri: string, timeoutMs: number): Promise<string> {
+  let reply = await get(host, uri, timeoutMs);
   if (reply.status === 401) {
     if (!password) {
       throw new Error('the Shelly needs a password, but none is set in the plugin');
     }
-    reply = await get(host, uri, { Authorization: digestHeader(reply.challenge, uri, password) });
+    reply = await get(host, uri, timeoutMs, { Authorization: digestHeader(reply.challenge, uri, password) });
     if (reply.status === 401) {
-      throw new Error('wrong Shelly password');
+      throw new WrongPasswordError();
     }
   }
   if (reply.status === 429) {
@@ -75,4 +83,25 @@ export async function pulseRelay(host: string, password: string, switchId: numbe
   if (reply.status !== 200) {
     throw new Error(`the Shelly answered ${reply.status}: ${reply.body.slice(0, 200)}`);
   }
+  return reply.body;
+}
+
+/** Switches a relay on for `pulseSeconds`; the Shelly switches it off by itself. */
+export async function pulseRelay(host: string, password: string, switchId: number, pulseSeconds: number): Promise<void> {
+  await call(host, password, `/rpc/Switch.Set?id=${switchId}&on=true&toggle_after=${pulseSeconds}`, PULSE_TIMEOUT_MS);
+}
+
+/** Asks the Shelly whether a relay is on. */
+export async function isRelayOn(host: string, password: string, switchId: number): Promise<boolean> {
+  const body = await call(host, password, `/rpc/Switch.GetStatus?id=${switchId}`, STATUS_TIMEOUT_MS);
+  let output: unknown;
+  try {
+    output = JSON.parse(body)?.output;
+  } catch {
+    // Handled below, like any other answer without a relay state.
+  }
+  if (typeof output !== 'boolean') {
+    throw new Error('the Shelly did not say whether the relay is on');
+  }
+  return output;
 }

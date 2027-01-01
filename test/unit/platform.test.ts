@@ -68,39 +68,78 @@ describe('ShellyDigestLockPlatform', () => {
     const { LockCurrentState, LockTargetState } = api.hap.Characteristic;
     launch([lock({ relockSeconds: 1 })]);
     const { current, target } = characteristics();
-    assert.equal(current.value, LockCurrentState.SECURED);
+    assert.equal(await current.handleGetRequest(), LockCurrentState.SECURED);
 
     await target.handleSetRequest(LockTargetState.UNSECURED);
     assert.equal(shelly.pulses.length, 1);
     assert.equal(current.value, LockCurrentState.UNSECURED);
+    assert.equal(await current.handleGetRequest(), LockCurrentState.UNSECURED);
 
-    await sleep(1200);
+    await sleep(1300);
     assert.equal(current.value, LockCurrentState.SECURED);
     assert.equal(target.value, LockTargetState.SECURED);
     assert.equal(shelly.pulses.length, 1);
   });
 
-  test('locking sends nothing to the Shelly', async () => {
+  test('locking never switches the relay, and waits until it is off', async () => {
     const { LockCurrentState, LockTargetState } = api.hap.Characteristic;
     launch([lock()]);
     const { current, target } = characteristics();
     await target.handleSetRequest(LockTargetState.UNSECURED);
-    const before = shelly.requests;
+    shelly.relayOn = true;
     await target.handleSetRequest(LockTargetState.SECURED);
+    assert.equal(current.value, LockCurrentState.UNSECURED);
+    assert.equal(target.value, LockTargetState.SECURED);
+
+    shelly.relayOn = false;
+    await sleep(2300);
     assert.equal(current.value, LockCurrentState.SECURED);
-    assert.equal(shelly.requests, before);
+    assert.equal(shelly.pulses.length, 1);
   });
 
-  test('a failed unlock is an error in the Home app and never shows as unlocked', async () => {
+  test('shows a relay that something else switched on', async () => {
+    const { LockCurrentState, LockTargetState } = api.hap.Characteristic;
+    shelly.relayOn = true;
+    launch([lock()]);
+    const { current, target } = characteristics();
+    const before = shelly.requests;
+    const states = await Promise.all([current.handleGetRequest(), target.handleGetRequest()]);
+    assert.deepEqual(states, [LockCurrentState.UNSECURED, LockTargetState.UNSECURED]);
+    assert.equal(shelly.requests - before, 2, 'one login for both states');
+
+    shelly.relayOn = false;
+    await sleep(2300);
+    assert.equal(current.value, LockCurrentState.SECURED);
+  });
+
+  test('has no state when the Shelly does not give one, and logs that once', async () => {
+    const { LockCurrentState } = api.hap.Characteristic;
+    launch([lock()]);
+    const { current, target } = characteristics();
+    shelly.forceStatus = 500;
+    await assert.rejects(async () => current.handleGetRequest());
+    await assert.rejects(async () => target.handleGetRequest());
+    assert.equal(lines.filter(line => line.includes('can\'t read the lock state')).length, 1);
+
+    shelly.forceStatus = 0;
+    assert.equal(await current.handleGetRequest(), LockCurrentState.SECURED);
+  });
+
+  test('a failed unlock is an error, and a wrong password is not tried again for the state', async () => {
     const { LockCurrentState, LockTargetState } = api.hap.Characteristic;
     launch([lock({ password: 'wrong' })]);
     const { current, target } = characteristics();
     await assert.rejects(async () => target.handleSetRequest(LockTargetState.UNSECURED));
-    assert.equal(current.value, LockCurrentState.SECURED);
     assert.ok(lines.includes('Front Door: unlock failed: wrong Shelly password'));
+    const before = shelly.requests;
     await sleep(600);
-    assert.equal(target.value, LockTargetState.SECURED);
+    await assert.rejects(async () => current.handleGetRequest());
+    assert.equal(shelly.requests, before);
     assert.ok(!lines.some(line => line.includes('secret')));
+
+    shelly.password = 'wrong';
+    await target.handleSetRequest(LockTargetState.UNSECURED);
+    assert.equal(current.value, LockCurrentState.UNSECURED);
   });
 
   test('keeps cached locks, removes deleted ones and keeps the password out of the cache', () => {
